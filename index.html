@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Video Updates — Pratt / Kulshree</title>
+<style>
+:root{--bg:#f4f6fb;--card:#fff;--ink:#1a2233;--muted:#667085;--line:#e3e8f0;--brand:#2557d6;--brand-ink:#1b3f9e;--green:#1a7f52;--amber:#b7791f;--red:#c0392b}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;background:var(--bg);color:var(--ink);line-height:1.5}
+header{background:var(--card);border-bottom:1px solid var(--line);padding:18px 24px}
+header h1{margin:0;font-size:20px}
+header p{margin:4px 0 0;color:var(--muted);font-size:14px}
+.wrap{max-width:900px;margin:24px auto;padding:0 20px;display:grid;gap:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px;box-shadow:0 1px 3px rgba(20,30,60,.08)}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.pchip{border:1px solid var(--line);border-radius:10px;padding:8px 12px;cursor:pointer;background:#fbfcfe;font-size:13px}
+.pchip.active{background:var(--brand);color:#fff;border-color:var(--brand)}
+button{font:inherit;font-weight:600;border:0;border-radius:9px;padding:8px 14px;cursor:pointer;background:var(--brand);color:#fff}
+button.secondary{background:#eef2fb;color:var(--brand-ink)}
+button.sm{padding:6px 11px;font-size:13px}
+.badge{display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:700}
+.b-green{background:#e6f5ee;color:var(--green)}
+.b-amber{background:#fbf1dc;color:var(--amber)}
+.b-red{background:#fbe6e3;color:var(--red)}
+.uhead{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
+.uname{font-weight:700;font-size:15px}
+.udate{color:var(--muted);font-size:13px}
+.uresumen{margin-top:8px;font-size:14px}
+.uerr{margin-top:8px;font-size:14px;color:var(--red)}
+.ulink{font-size:13px}
+.udetails{margin-top:10px;padding-top:10px;border-top:1px dashed var(--line);display:none}
+.section{margin-top:10px}
+.section h3{margin:0 0 4px;font-size:13px;color:var(--muted);text-transform:uppercase;letter-spacing:.02em}
+.section .body{font-size:14px;white-space:pre-wrap}
+.muted{color:var(--muted);font-size:13px}
+.toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+</style>
+</head>
+<body>
+<header>
+  <h1>🎥 Video Updates</h1>
+  <p>Updates de proyecto de Pratt y Kulshree, analizados automáticamente por Gemini.</p>
+</header>
+<div class="wrap">
+  <div id="banner"></div>
+  <section class="card">
+    <div class="toolbar">
+      <div class="row" id="person-chips"></div>
+      <button class="sm secondary" id="refrescar">&#8635; Refrescar</button>
+    </div>
+  </section>
+  <section id="results"></section>
+</div>
+<script>
+const $ = s => document.querySelector(s);
+const FN = 'https://jcmbbkakqqdgtetjvhxu.supabase.co/functions/v1/vupdates';
+let TOKEN = localStorage.getItem('vupdates_token') || '';
+let updates = [];
+let personFilter = 'todos';
+const expanded = new Set();
+
+const esc = s => (s || '').replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+
+async function login(){
+  const password = prompt('Contraseña del panel:');
+  if (!password) return false;
+  const r = await fetch(FN + '?action=login', { method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({ password: password.trim() }) });
+  const d = await r.json().catch(() => ({}));
+  if (r.ok && d.token) { TOKEN = d.token; localStorage.setItem('vupdates_token', TOKEN); return true; }
+  alert('Contraseña inválida.');
+  return false;
+}
+
+async function api(action, opts){
+  opts = opts || {};
+  const headers = Object.assign({}, opts.headers || {});
+  headers['x-vupdates-token'] = TOKEN;
+  const r = await fetch(FN + '?action=' + action, Object.assign({}, opts, { headers }));
+  if (r.status === 401) { const ok = await login(); if (ok) return api(action, opts); }
+  return r;
+}
+
+function statusBadge(u){
+  if (u.status === 'done') return '<span class="badge b-green">✅ Analizado</span>';
+  if (u.status === 'error') return '<span class="badge b-red">⚠️ Error</span>';
+  return '<span class="badge b-amber">⏳ Procesando</span>';
+}
+
+function section(title, body){
+  if (!body) return '';
+  return '<div class="section"><h3>' + title + '</h3><div class="body">' + esc(body) + '</div></div>';
+}
+
+function card(u){
+  const open = expanded.has(u.id);
+  const details = u.status === 'done'
+    ? section('Problemas / bloqueos', u.problemas_bloqueos) + section('Evaluación de calidad', u.evaluacion_calidad) + section('Transcripción completa', u.transcripcion_completa)
+    : '';
+  return '<div class="card">' +
+    '<div class="uhead">' +
+      '<div><div class="uname">' + esc(u.person_name) + ' ' + statusBadge(u) + '</div>' +
+      '<div class="udate">' + new Date(u.received_at).toLocaleString('es-MX') + '</div></div>' +
+      '<a class="ulink" target="_blank" href="' + esc(u.drive_link) + '">Ver video original ↗</a>' +
+    '</div>' +
+    (u.status === 'done' ? '<div class="uresumen">' + esc(u.resumen_avance) + '</div>' : '') +
+    (u.status === 'error' ? '<div class="uerr">' + esc(u.error_message || 'Error desconocido') + '</div>' : '') +
+    (u.status === 'done' ? '<div class="row" style="margin-top:10px"><button class="sm secondary" data-toggle="' + u.id + '">' + (open ? 'Ocultar detalles' : 'Ver detalles') + '</button></div>' : '') +
+    '<div class="udetails" id="det-' + u.id + '" style="display:' + (open ? 'block' : 'none') + '">' + details + '</div>' +
+  '</div>';
+}
+
+function renderChips(){
+  const names = Array.from(new Set(updates.map(u => u.person_name))).sort();
+  const chips = ['todos'].concat(names);
+  $('#person-chips').innerHTML = chips.map(function(name){
+    const label = name === 'todos' ? 'Todos' : esc(name);
+    return '<div class="pchip' + (personFilter === name ? ' active' : '') + '" data-person="' + esc(name) + '">' + label + '</div>';
+  }).join('');
+  document.querySelectorAll('[data-person]').forEach(function(chip){
+    chip.onclick = function(){ personFilter = chip.dataset.person; renderList(); renderChips(); };
+  });
+}
+
+function renderList(){
+  const filtered = personFilter === 'todos' ? updates : updates.filter(u => u.person_name === personFilter);
+  const box = $('#results');
+  if (!updates.length) { box.innerHTML = '<div class="card muted">Todavía no hay ningún update. En cuanto alguien mande un link de Google Drive en el grupo, aparecerá aquí.</div>'; return; }
+  if (!filtered.length) { box.innerHTML = '<div class="card muted">Sin updates para este filtro.</div>'; return; }
+  box.innerHTML = filtered.map(card).join('');
+  box.querySelectorAll('[data-toggle]').forEach(function(btn){
+    btn.onclick = function(){
+      const id = btn.dataset.toggle;
+      const det = document.getElementById('det-' + id);
+      const isOpen = det.style.display !== 'none';
+      det.style.display = isOpen ? 'none' : 'block';
+      btn.textContent = isOpen ? 'Ver detalles' : 'Ocultar detalles';
+      if (isOpen) expanded.delete(id); else expanded.add(id);
+    };
+  });
+}
+
+async function loadUpdates(){
+  const r = await api('list');
+  const d = await r.json().catch(() => ({}));
+  if (!d.ok) return;
+  updates = d.updates || [];
+  renderChips();
+  renderList();
+}
+
+$('#refrescar').onclick = async function(){
+  const b = $('#refrescar'); b.disabled = true; b.textContent = 'Actualizando...';
+  await loadUpdates();
+  b.disabled = false; b.innerHTML = '&#8635; Refrescar';
+};
+
+loadUpdates();
+setInterval(loadUpdates, 15000);
+</script>
+</body>
+</html>
